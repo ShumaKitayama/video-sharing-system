@@ -5,8 +5,8 @@
 # docker compose は使わない（バックエンドと分離して動かすため）。
 # =====================================================
 
-# .nvmrc の 20.19 と package.json の engines に合わせる
-FROM node:20-alpine
+# .nvmrc の 24 と package.json の engines に合わせる
+FROM node:24-alpine
 
 WORKDIR /app
 
