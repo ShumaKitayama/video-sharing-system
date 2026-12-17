@@ -23,12 +23,23 @@ const copyBufferSize = 32 * 1024
 const MaxVideoBytes = 30 * 1024 * 1024
 
 type VideoStorage struct {
-	root      string
-	blobToken string
+	root              string
+	blobToken         string
+	blobCacheProxyURL string
 }
 
 func NewVideoStorage(root string, blobToken string) *VideoStorage {
 	return &VideoStorage{root: root, blobToken: blobToken}
+}
+
+// SetBlobCacheProxyURL configures an optional cache proxy base URL for Vercel Blob redirects.
+func (s *VideoStorage) SetBlobCacheProxyURL(baseURL string) {
+	s.blobCacheProxyURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+}
+
+// BlobCacheProxyURL returns the configured cache proxy base URL, or empty if unset.
+func (s *VideoStorage) BlobCacheProxyURL() string {
+	return s.blobCacheProxyURL
 }
 
 func (s *VideoStorage) Root() string {

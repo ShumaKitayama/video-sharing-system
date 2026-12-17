@@ -4,6 +4,7 @@
     "UPLOAD_DIR": "/tmp/uploads",
     "MIGRATIONS_DIR": "/app/migrations",
     "COOKIE_SECURE": "true",
-    "COOKIE_SAMESITE": "lax"
+    "COOKIE_SAMESITE": "lax",
+    "BLOB_CACHE_PROXY_URL": "https://video-blob-cache.shin-deployment.workers.dev"
   }
 }

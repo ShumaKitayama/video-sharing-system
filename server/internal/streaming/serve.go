@@ -3,6 +3,7 @@ package streaming
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +12,23 @@ import (
 	"video-sharing-system/server/internal/storage"
 )
 
+func rewriteBlobCacheURL(storageKey, proxyBase string) string {
+	if proxyBase == "" {
+		return storageKey
+	}
+	parsed, err := url.Parse(storageKey)
+	if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".blob.vercel-storage.com") {
+		return storageKey
+	}
+	return strings.TrimRight(proxyBase, "/") + "/v/" + parsed.Hostname() + parsed.EscapedPath()
+}
+
 // ServeFile streams file with Range support without buffering entire file.
 func ServeFile(w http.ResponseWriter, req *http.Request, store *storage.VideoStorage, storageKey string, modTime time.Time) error {
 	if strings.HasPrefix(storageKey, "https://") {
-		http.Redirect(w, req, storageKey, http.StatusTemporaryRedirect)
+		target := rewriteBlobCacheURL(storageKey, store.BlobCacheProxyURL())
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		http.Redirect(w, req, target, http.StatusTemporaryRedirect)
 		return nil
 	}
 

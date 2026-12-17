@@ -18,6 +18,7 @@ type Config struct {
 	CookieSecure       bool
 	CookieSameSite     string // lax / strict / none
 	BlobReadWriteToken string
+	BlobCacheProxyURL  string
 	UploadTokenSecret  string
 }
 
@@ -48,6 +49,7 @@ func Load() Config {
 		CookieSecure:       secure,
 		CookieSameSite:     strings.ToLower(getenv("COOKIE_SAMESITE", "lax")),
 		BlobReadWriteToken: os.Getenv("BLOB_READ_WRITE_TOKEN"),
+		BlobCacheProxyURL:  strings.TrimSpace(os.Getenv("BLOB_CACHE_PROXY_URL")),
 		UploadTokenSecret:  uploadTokenSecret(dbURL),
 	}
 }

@@ -34,6 +34,7 @@ func main() {
 	}
 
 	store := storage.NewVideoStorage(cfg.UploadDir, cfg.BlobReadWriteToken)
+	store.SetBlobCacheProxyURL(cfg.BlobCacheProxyURL)
 
 	userRepo := repository.NewUserRepository(pool)
 	sessRepo := repository.NewSessionRepository(pool)
