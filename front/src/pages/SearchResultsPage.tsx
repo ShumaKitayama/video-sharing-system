@@ -7,6 +7,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useVideos } from "../hooks/useVideos";
 import VideoPreview from "../components/internal/VideoPreview";
+import Pagination from "../components/internal/Pagination";
 import { ChannelAvatar } from "../components/internal/StudentSlots";
 import { formatDuration, formatViewCount, formatTimeAgo } from "../components/internal/studentFormatters";
 import type { Video } from "../types";
@@ -25,6 +26,7 @@ function SearchResultItem({ video, onNavigate }: SearchResultItemProps) {
       <div className="search-result__thumb">
         <VideoPreview
           videoId={video.id}
+          thumbnailUrl={video.thumbnail_url}
           onDurationLoaded={(seconds) =>
             setDetectedDuration((prev) => prev ?? seconds)
           }
@@ -51,13 +53,16 @@ function SearchResultItem({ video, onNavigate }: SearchResultItemProps) {
 export default function SearchResultsPage() {
   const [searchParams] = useSearchParams();
   const q = searchParams.get("q") ?? "";
+  const [pageState, setPageState] = useState({ q, page: 1 });
+  const page = pageState.q === q ? pageState.page : 1;
   const navigate = useNavigate();
-  const { videos, loading } = useVideos({ q });
+
+  const { videos, loading, total, totalPages } = useVideos({ q, page });
 
   return (
     <div className="search-results fade-in" id="search-page">
       <h2 style={{ fontSize: 16, color: "var(--text-secondary)", marginBottom: 20 }}>
-        「{q}」の検索結果 ({videos.length}件)
+        「{q}」の検索結果 ({total}件)
       </h2>
 
       {loading ? (
@@ -68,9 +73,16 @@ export default function SearchResultsPage() {
           <p>検索結果が見つかりませんでした</p>
         </div>
       ) : (
-        videos.map((v) => (
-          <SearchResultItem key={v.id} video={v} onNavigate={() => navigate(`/watch/${v.id}`)} />
-        ))
+        <>
+          {videos.map((v) => (
+            <SearchResultItem key={v.id} video={v} onNavigate={() => navigate(`/watch/${v.id}`)} />
+          ))}
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            onPageChange={(nextPage) => setPageState({ q, page: nextPage })}
+          />
+        </>
       )}
     </div>
   );

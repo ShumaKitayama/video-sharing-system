@@ -15,6 +15,27 @@ import (
 	"video-sharing-system/server/internal/validation"
 )
 
+func handleUsersProfileGet(c *gin.Context, deps api.Deps) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		handlerutil.Error(c, http.StatusBadRequest, apperror.ValidationError, "入力内容を確認してください", []apperror.FieldDetail{
+			{Field: "id", Message: "UUID形式で指定してください"},
+		})
+		return
+	}
+
+	profile, err := deps.Users.GetPublicProfile(c.Request.Context(), id)
+	if errors.Is(err, service.ErrNotFound) {
+		handlerutil.Error(c, http.StatusNotFound, apperror.NotFound, "対象が見つかりません", nil)
+		return
+	}
+	if err != nil {
+		logInternalError(c, "users.profile", err)
+		return
+	}
+	handlerutil.Data(c, http.StatusOK, profile)
+}
+
 func handleUsersGet(c *gin.Context, deps api.Deps) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -37,7 +58,7 @@ func handleUsersGet(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "users.get", err)
 		return
 	}
 	handlerutil.Data(c, http.StatusOK, u)
@@ -115,7 +136,7 @@ func handleUsersPatch(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "users.patch", err)
 		return
 	}
 

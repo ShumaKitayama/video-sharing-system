@@ -71,6 +71,7 @@ export const endpoints = {
   // アップロード
   uploads: {
     token: `${V1}/uploads/token`,
+    presign: `${V1}/uploads/presign`,
     blob: `${V1}/uploads/blob`,
   },
 
@@ -92,5 +93,6 @@ export const endpoints = {
   users: {
     list: `${V1}/users`,
     detail: (id: string) => `${V1}/users/${id}`,
+    profile: (id: string) => `${V1}/users/${id}/profile`,
   },
 } as const;

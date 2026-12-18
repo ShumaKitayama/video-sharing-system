@@ -17,7 +17,7 @@ import type BuiltinChannelAvatar from "../student/ChannelAvatar";
 import {
   getBuiltinModule,
   getStudentModule,
-  useStudentRegistryVersion,
+  useStudentModuleVersion,
 } from "../../lab/runtime/studentRegistry";
 import type { StudentModuleName } from "../../lab/runtime/studentFiles";
 import { reportStudentRuntimeError } from "../../lab/runtime/labMessages";
@@ -55,8 +55,8 @@ class StudentErrorBoundary extends Component<StudentErrorBoundaryProps, StudentE
 
 /** 差し替え表から部品を取り出し、エラー対策をつけて表示する */
 function StudentSlot<P extends object>({ name, props }: { name: StudentModuleName; props: P }) {
-  // 部品が入れ替わると version が変わり、エラー状態もリセットされる
-  const version = useStudentRegistryVersion();
+  // 該当モジュールが入れ替わったときだけエラー状態もリセットする
+  const version = useStudentModuleVersion(name);
   const Student = getStudentModule(name).default as ComponentType<P>;
   const Builtin = getBuiltinModule(name).default as ComponentType<P>;
 

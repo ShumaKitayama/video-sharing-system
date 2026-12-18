@@ -17,19 +17,53 @@ import (
 
 const copyBufferSize = 32 * 1024
 
+// Sentinel storage errors mapped cleanly by the service layer.
+var (
+	ErrPayloadTooLarge  = errors.New("payload too large")
+	ErrUnsupportedMedia = errors.New("unsupported media type")
+	ErrEmptyFile        = errors.New("empty file")
+)
+
 // MaxVideoBytes is the largest video a student can upload (30MB).
 // It is kept small on purpose: the Vercel Blob free plan allows 1GB of
 // storage and 10GB of downloads per month for the whole class.
 const MaxVideoBytes = 30 * 1024 * 1024
 
+// MaxThumbnailBytes is the largest thumbnail image accepted (1MB).
+const MaxThumbnailBytes = 1 * 1024 * 1024
+
 type VideoStorage struct {
 	root              string
 	blobToken         string
 	blobCacheProxyURL string
+	r2                *R2Client
 }
 
 func NewVideoStorage(root string, blobToken string) *VideoStorage {
 	return &VideoStorage{root: root, blobToken: blobToken}
+}
+
+// SetR2Client attaches an optional Cloudflare R2 client for direct uploads/deletes.
+func (s *VideoStorage) SetR2Client(c *R2Client) {
+	s.r2 = c
+}
+
+// R2Enabled reports whether Cloudflare R2 direct storage is configured.
+func (s *VideoStorage) R2Enabled() bool {
+	return s.r2 != nil
+}
+
+// IsManagedR2URL reports whether rawURL points to our configured R2 public base URL.
+func (s *VideoStorage) IsManagedR2URL(rawURL string) bool {
+	return s.r2 != nil && s.r2.IsManagedURL(rawURL)
+}
+
+// PresignR2Upload issues a short-lived SigV4 PUT URL and its public URL.
+func (s *VideoStorage) PresignR2Upload(key, contentType string, validFor time.Duration) (uploadURL, publicURL string, err error) {
+	if s.r2 == nil {
+		return "", "", fmt.Errorf("r2 storage is not configured")
+	}
+	return s.r2.PresignPut(key, contentType, validFor)
 }
 
 // SetBlobCacheProxyURL configures an optional cache proxy base URL for Vercel Blob redirects.
@@ -62,6 +96,16 @@ func (s *VideoStorage) StatBlob(ctx context.Context, blobURL string) (int64, str
 	return statBlob(ctx, blobURL)
 }
 
+// StatRemoteVideo reads total size and magic-byte sniffed MIME of a remote video.
+func (s *VideoStorage) StatRemoteVideo(ctx context.Context, rawURL string) (size int64, sniffedMIME, headerContentType string, err error) {
+	return statRemoteVideo(ctx, rawURL)
+}
+
+// StatRemoteImage reads total size and magic-byte sniffed MIME of a remote thumbnail image.
+func (s *VideoStorage) StatRemoteImage(ctx context.Context, rawURL string) (size int64, sniffedMIME string, err error) {
+	return statRemoteImage(ctx, rawURL)
+}
+
 // AbsolutePath resolves a relative storage key under root.
 func (s *VideoStorage) AbsolutePath(storageKey string) string {
 	clean := filepath.Clean(storageKey)
@@ -70,6 +114,9 @@ func (s *VideoStorage) AbsolutePath(storageKey string) string {
 
 // PrepareWritableDir ensures root exists and is writable.
 func (s *VideoStorage) PrepareWritableDir(ctx context.Context) error {
+	if s.r2 != nil {
+		return nil
+	}
 	if s.blobToken != "" {
 		return nil
 	}
@@ -137,11 +184,11 @@ func (s *VideoStorage) SaveUploadedVideo(ctx context.Context, src io.Reader, mim
 	}
 	if written > MaxVideoBytes {
 		_ = os.Remove(tmpPath)
-		return "", 0, fmt.Errorf("payload too large")
+		return "", 0, ErrPayloadTooLarge
 	}
 	if written <= 0 {
 		_ = os.Remove(tmpPath)
-		return "", 0, fmt.Errorf("empty file")
+		return "", 0, ErrEmptyFile
 	}
 
 	headerSize := 512
@@ -171,7 +218,7 @@ func (s *VideoStorage) SaveUploadedVideo(ctx context.Context, src io.Reader, mim
 	detected := sniffVideoMIME(header)
 	if detected == "" || detected != strings.TrimSpace(strings.ToLower(mime)) {
 		_ = os.Remove(tmpPath)
-		return "", 0, fmt.Errorf("unsupported media type")
+		return "", 0, ErrUnsupportedMedia
 	}
 
 	select {
@@ -239,8 +286,24 @@ func sniffVideoMIME(header []byte) string {
 	return ""
 }
 
-// Delete removes an object by relative storage key or blob URL.
+func sniffImageMIME(header []byte) string {
+	if len(header) >= 12 && string(header[0:4]) == "RIFF" && string(header[8:12]) == "WEBP" {
+		return "image/webp"
+	}
+	if len(header) >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF {
+		return "image/jpeg"
+	}
+	if len(header) >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47 {
+		return "image/png"
+	}
+	return ""
+}
+
+// Delete removes an object by relative storage key, R2 URL, or Vercel Blob URL.
 func (s *VideoStorage) Delete(storageKey string) error {
+	if s.r2 != nil && s.r2.IsManagedURL(storageKey) {
+		return s.r2.Delete(context.Background(), storageKey)
+	}
 	if strings.HasPrefix(storageKey, "https://") {
 		if s.blobToken == "" {
 			return nil

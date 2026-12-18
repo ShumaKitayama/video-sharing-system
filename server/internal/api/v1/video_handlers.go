@@ -64,7 +64,7 @@ func handleVideosList(c *gin.Context, deps api.Deps) {
 
 	items, total, err := deps.Videos.ListVideos(c.Request.Context(), role, teacherStatus, qPtr, uploaderPtr, sort, page, perPage)
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
@@ -95,7 +95,7 @@ func handleVideosCreate(c *gin.Context, deps api.Deps) {
 		return
 	}
 
-	title, desc, mime, filename, rc, err := parseVideoUpload(c)
+	title, desc, durationRaw, mime, filename, rc, err := parseVideoUpload(c)
 	if rc != nil {
 		defer rc.Close()
 	}
@@ -116,7 +116,7 @@ func handleVideosCreate(c *gin.Context, deps api.Deps) {
 	if !validation.IsAllowedVideoMIME(mime) || !validation.FilenameMatchesMIME(filename, mime) {
 		details = append(details, apperror.FieldDetail{Field: "file", Message: "MP4またはWebMを指定してください"})
 	}
-	duration, durDetail := validation.ParseDurationSeconds(c.PostForm("duration_seconds"))
+	duration, durDetail := validation.ParseDurationSeconds(durationRaw)
 	if durDetail != nil {
 		details = append(details, *durDetail)
 	}
@@ -137,7 +137,7 @@ func handleVideosCreate(c *gin.Context, deps api.Deps) {
 		handlerutil.Error(c, http.StatusRequestEntityTooLarge, apperror.PayloadTooLarge, "ファイルサイズが大きすぎます", nil)
 		return
 	case err != nil:
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
@@ -153,6 +153,7 @@ func handleVideosCreate(c *gin.Context, deps api.Deps) {
 func handleVideosCreateFromBlob(c *gin.Context, deps api.Deps, uid int64) {
 	var req struct {
 		BlobURL         string `json:"blob_url"`
+		ThumbnailURL    string `json:"thumbnail_url"`
 		Title           string `json:"title"`
 		Description     string `json:"description"`
 		ContentType     string `json:"content_type"`
@@ -180,7 +181,7 @@ func handleVideosCreateFromBlob(c *gin.Context, deps api.Deps, uid int64) {
 		return
 	}
 
-	video, err := deps.Videos.RegisterBlobVideo(c.Request.Context(), uid, req.Title, req.Description, req.BlobURL, req.ContentType, req.DurationSeconds)
+	video, err := deps.Videos.RegisterBlobVideo(c.Request.Context(), uid, req.Title, req.Description, req.BlobURL, req.ThumbnailURL, req.ContentType, req.DurationSeconds)
 	switch {
 	case errors.Is(err, service.ErrInvalidBlobURL):
 		handlerutil.Error(c, http.StatusBadRequest, apperror.ValidationError, "アップロードに失敗しました。もう一度お試しください", []apperror.FieldDetail{
@@ -194,7 +195,7 @@ func handleVideosCreateFromBlob(c *gin.Context, deps api.Deps, uid int64) {
 		handlerutil.Error(c, http.StatusRequestEntityTooLarge, apperror.PayloadTooLarge, "ファイルサイズが大きすぎます", nil)
 		return
 	case err != nil:
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
@@ -227,7 +228,7 @@ func handleVideosGet(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
@@ -255,7 +256,7 @@ func handleVideosStream(c *gin.Context, deps api.Deps) {
 			handlerutil.Error(c, http.StatusNotFound, apperror.NotFound, "対象が見つかりません", nil)
 			return
 		}
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 }
@@ -323,7 +324,7 @@ func handleVideosPatch(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
@@ -350,7 +351,7 @@ func handleVideosDelete(c *gin.Context, deps api.Deps) {
 			handlerutil.Error(c, http.StatusNotFound, apperror.NotFound, "対象が見つかりません", nil)
 			return
 		}
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -367,7 +368,7 @@ func handleVideosMeList(c *gin.Context, deps api.Deps) {
 
 	items, total, err := deps.Videos.ListMyVideos(c.Request.Context(), uid, page, perPage)
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 

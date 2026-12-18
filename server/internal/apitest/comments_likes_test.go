@@ -216,19 +216,27 @@ func TestLikeLifecycle(t *testing.T) {
 		t.Fatalf("like_count: want 1, got %d", lc)
 	}
 
-	// DELETE like -> 204, count back to 0.
-	respDel, _ := doJSON(t, likerClient, http.MethodDelete, "/videos/"+video.ID.String()+"/like", nil)
-	if respDel.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete like: expected 204, got %d", respDel.StatusCode)
+	// DELETE like -> 200 with { liked: false, like_count: 0 }.
+	respDel, bodyDel := doJSON(t, likerClient, http.MethodDelete, "/videos/"+video.ID.String()+"/like", nil)
+	if respDel.StatusCode != http.StatusOK {
+		t.Fatalf("delete like: expected 200, got %d: %s", respDel.StatusCode, string(bodyDel))
+	}
+	var del1 struct {
+		Liked     bool  `json:"liked"`
+		LikeCount int64 `json:"like_count"`
+	}
+	decodeData(t, bodyDel, &del1)
+	if del1.Liked || del1.LikeCount != 0 {
+		t.Fatalf("delete like: unexpected payload: %+v", del1)
 	}
 	if _, lc := getVideoCounts(t, newClient(t), video.ID.String()); lc != 0 {
 		t.Fatalf("like_count after delete: want 0, got %d", lc)
 	}
 
 	// DELETE again is idempotent.
-	respDel2, _ := doJSON(t, likerClient, http.MethodDelete, "/videos/"+video.ID.String()+"/like", nil)
-	if respDel2.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete like again: expected 204, got %d", respDel2.StatusCode)
+	respDel2, bodyDel2 := doJSON(t, likerClient, http.MethodDelete, "/videos/"+video.ID.String()+"/like", nil)
+	if respDel2.StatusCode != http.StatusOK {
+		t.Fatalf("delete like again: expected 200, got %d: %s", respDel2.StatusCode, string(bodyDel2))
 	}
 }
 

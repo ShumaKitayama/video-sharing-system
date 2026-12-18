@@ -16,18 +16,25 @@ interface UseLikeResult {
 
 export function useLike(videoId: string | undefined, initialCount: number): UseLikeResult {
   const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(initialCount);
+  const [override, setOverride] = useState<{
+    videoId: string;
+    count: number;
+  } | null>(null);
 
   // ログイン中のいいね状態をサーバーから取得する
   useEffect(() => {
     if (!videoId) return;
-    likeService.getLikeStatus(videoId).then(setLiked);
+    let cancelled = false;
+    likeService.getLikeStatus(videoId).then((res) => {
+      if (!cancelled) setLiked(res);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [videoId]);
 
-  // 親から渡された初期カウントに追随する
-  useEffect(() => {
-    setLikeCount(initialCount);
-  }, [initialCount]);
+  const likeCount =
+    videoId && override?.videoId === videoId ? override.count : initialCount;
 
   /**
    * いいね状態をトグルする。
@@ -41,12 +48,14 @@ export function useLike(videoId: string | undefined, initialCount: number): UseL
       ? likeService.removeLike(videoId)
       : likeService.addLike(videoId);
 
-    action.then((result) => {
-      setLiked(result.liked);
-      setLikeCount(result.like_count);
-    }).catch(() => {
-      // 失敗時は状態を変えない（楽観的更新なし）
-    });
+    action
+      .then((result) => {
+        setLiked(result.liked);
+        setOverride({ videoId, count: result.like_count });
+      })
+      .catch(() => {
+        // 失敗時は状態を変えない（楽観的更新なし）
+      });
   }, [videoId, liked]);
 
   return { liked, likeCount, toggleLike };

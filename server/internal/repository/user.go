@@ -158,14 +158,14 @@ WHERE deleted_at IS NULL
   AND ($2::BOOLEAN IS NULL OR is_active = $2)
   AND (
     $3::TEXT IS NULL
-    OR username ILIKE '%' || $3 || '%'
-    OR display_name ILIKE '%' || $3 || '%'
+    OR username ILIKE '%' || $3 || '%' ESCAPE '\'
+    OR display_name ILIKE '%' || $3 || '%' ESCAPE '\'
   )
 ORDER BY created_at DESC
 LIMIT $4
 OFFSET $5;
 `
-	rows, err := r.pool.Query(ctx, base, role, active, qtext, limit, offset)
+	rows, err := r.pool.Query(ctx, base, role, active, escapeLikePtr(qtext), limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -191,12 +191,12 @@ WHERE deleted_at IS NULL
   AND ($2::BOOLEAN IS NULL OR is_active = $2)
   AND (
     $3::TEXT IS NULL
-    OR username ILIKE '%' || $3 || '%'
-    OR display_name ILIKE '%' || $3 || '%'
+    OR username ILIKE '%' || $3 || '%' ESCAPE '\'
+    OR display_name ILIKE '%' || $3 || '%' ESCAPE '\'
   );
 `
 	var total int64
-	if err := r.pool.QueryRow(ctx, base, role, active, qtext).Scan(&total); err != nil {
+	if err := r.pool.QueryRow(ctx, base, role, active, escapeLikePtr(qtext)).Scan(&total); err != nil {
 		return 0, err
 	}
 	return total, nil
@@ -248,4 +248,17 @@ WHERE public_id = $1
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// EnsureTeacherPassword updates the built-in teacher account password hash when configured.
+func (r *UserRepository) EnsureTeacherPassword(ctx context.Context, passwordHash string) error {
+	const q = `
+UPDATE users
+SET password_hash = $1, updated_at = NOW()
+WHERE username = 'teacher'
+  AND role = 'teacher'
+  AND deleted_at IS NULL;
+`
+	_, err := r.pool.Exec(ctx, q, passwordHash)
+	return err
 }

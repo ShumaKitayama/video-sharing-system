@@ -1,6 +1,8 @@
 package service
 
 import (
+	"strings"
+
 	"github.com/google/uuid"
 
 	"video-sharing-system/server/internal/repository"
@@ -20,6 +22,7 @@ type VideoDTO struct {
 	MimeType        string      `json:"mime_type"`
 	FileSizeBytes   int64       `json:"file_size_bytes"`
 	DurationSeconds *int        `json:"duration_seconds,omitempty"`
+	ThumbnailURL    string      `json:"thumbnail_url,omitempty"`
 	ViewCount       int64       `json:"view_count"`
 	LikeCount       int64       `json:"like_count"`
 	CommentCount    int64       `json:"comment_count"`
@@ -33,6 +36,10 @@ func dtoFromVideoRow(v repository.VideoRow) VideoDTO {
 		x := int(*v.DurationSeconds)
 		dur = &x
 	}
+	var thumbURL string
+	if v.ThumbnailKey != nil && strings.HasPrefix(*v.ThumbnailKey, "https://") {
+		thumbURL = *v.ThumbnailKey
+	}
 	return VideoDTO{
 		ID:              v.PublicID,
 		Title:           v.Title,
@@ -42,6 +49,7 @@ func dtoFromVideoRow(v repository.VideoRow) VideoDTO {
 		MimeType:        v.MimeType,
 		FileSizeBytes:   v.FileSizeBytes,
 		DurationSeconds: dur,
+		ThumbnailURL:    thumbURL,
 		ViewCount:       v.ViewCount,
 		LikeCount:       v.LikeCount,
 		CommentCount:    v.CommentCount,

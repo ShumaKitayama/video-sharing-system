@@ -68,8 +68,15 @@ export function loadStudentModules(
     };
 
     try {
-      const run = new Function("require", "module", "exports", code);
-      run(require, moduleObject, moduleObject.exports);
+      let loopCount = 0;
+      const loopGuard = () => {
+        loopCount += 1;
+        if (loopCount > 50_000) {
+          throw new Error("ループが長すぎます（無限ループになっていませんか？）");
+        }
+      };
+      const run = new Function("require", "module", "exports", "__labLoopGuard", code);
+      run(require, moduleObject, moduleObject.exports, loopGuard);
       cache.set(name, moduleObject.exports);
       return moduleObject.exports;
     } catch (err) {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	mathrand "math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,6 +80,7 @@ func (s *AuthService) Register(ctx context.Context, username, displayName, passw
 	if _, err := s.sessions.Create(ctx, u.ID, hashSessionToken(token), expires); err != nil {
 		return "", AuthUser{}, err
 	}
+	s.maybeCleanupExpiredSessions()
 
 	user = AuthUser{
 		ID:          u.PublicID,
@@ -113,6 +115,7 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (coo
 	if _, err := s.sessions.Create(ctx, u.ID, hashSessionToken(token), expires); err != nil {
 		return "", AuthUser{}, err
 	}
+	s.maybeCleanupExpiredSessions()
 
 	user = AuthUser{
 		ID:          u.PublicID,
@@ -172,4 +175,17 @@ func (s *AuthService) GetAuthUser(ctx context.Context, publicID uuid.UUID) (*Aut
 		Role:        u.Role,
 	}
 	return out, nil
+}
+
+// maybeCleanupExpiredSessions runs occasional opportunistic cleanup (~2% of logins/registrations)
+// so serverless Neon databases can still auto-suspend without a background ticker.
+func (s *AuthService) maybeCleanupExpiredSessions() {
+	if mathrand.IntN(50) != 0 {
+		return
+	}
+	go func() {
+		cctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_, _ = s.sessions.DeleteExpired(cctx)
+	}()
 }

@@ -12,21 +12,33 @@ import { useComments } from "../hooks/useComments";
 import { useLike } from "../hooks/useLike";
 import { useAuth } from "../hooks/useAuth";
 import { useVideoDelete } from "../hooks/useVideoDelete";
+import { videoService } from "../services/api";
 import VideoPlayer from "../components/internal/VideoPlayer";
-import { ChannelAvatar, CommentItem } from "../components/internal/StudentSlots";
+import { ChannelAvatar, CommentList } from "../components/internal/StudentSlots";
 import { formatViewCount, formatTimeAgo } from "../components/internal/studentFormatters";
 
 export default function WatchPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { video, loading, error } = useVideoDetail(id);
-  const { comments, loading: commentsLoading, posting, postComment } = useComments(id);
+  const {
+    comments,
+    loading: commentsLoading,
+    posting,
+    postComment,
+    deleteComment,
+  } = useComments(id);
   const { liked, likeCount, toggleLike } = useLike(id, video?.like_count ?? 0);
-  const { user } = useAuth();
+  const { user, notifyVideosChanged } = useAuth();
   const { deleteVideo, deleting } = useVideoDelete();
   const [showComments, setShowComments] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [commentText, setCommentText] = useState("");
+  const [statusOverride, setStatusOverride] = useState<{
+    videoId: string;
+    status: "published" | "hidden";
+  } | null>(null);
+  const [togglingStatus, setTogglingStatus] = useState(false);
 
   if (loading) return <div style={{ padding: 48, textAlign: "center", color: "var(--text-secondary)" }}>読み込み中...</div>;
   if (error || !video) return <div style={{ padding: 48, textAlign: "center", color: "var(--text-secondary)" }}>動画が見つかりません</div>;
@@ -34,11 +46,31 @@ export default function WatchPage() {
   const canDelete =
     Boolean(user) &&
     (user!.id === video.uploader.id || user!.role === "teacher");
+  const isTeacher = user?.role === "teacher";
+  const currentStatus =
+    statusOverride?.videoId === video.id ? statusOverride.status : video.status;
   const isOwnUploaderChannel = user?.id === video.uploader.id;
+  const displayCommentCount = commentsLoading ? video.comment_count : comments.length;
+
+  const handleToggleStatus = async () => {
+    if (!isTeacher) return;
+    setTogglingStatus(true);
+    try {
+      const next = currentStatus === "published" ? "hidden" : "published";
+      await videoService.updateVideo(video.id, { status: next });
+      setStatusOverride({ videoId: video.id, status: next });
+      notifyVideosChanged();
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
 
   const handleDelete = async () => {
     const ok = await deleteVideo(video.id);
-    if (ok) navigate(isOwnUploaderChannel ? `/channel/${video.uploader.id}` : "/");
+    if (ok) {
+      notifyVideosChanged();
+      navigate(isOwnUploaderChannel ? `/channel/${video.uploader.id}` : "/");
+    }
   };
 
   const handlePostComment = async () => {
@@ -75,12 +107,25 @@ export default function WatchPage() {
             id="comment-toggle-btn"
           >
             <span className="watch-immersive__action-icon">💬</span>
-            <span className="watch-immersive__action-label">{video.comment_count}</span>
+            <span className="watch-immersive__action-label">{displayCommentCount}</span>
           </button>
           <button className="watch-immersive__action-btn">
             <span className="watch-immersive__action-icon">👁</span>
             <span className="watch-immersive__action-label">{formatViewCount(video.view_count)}</span>
           </button>
+          {isTeacher && (
+            <button
+              className="watch-immersive__action-btn"
+              onClick={() => void handleToggleStatus()}
+              disabled={togglingStatus}
+              id="toggle-status-btn"
+            >
+              <span className="watch-immersive__action-icon">{currentStatus === "published" ? "👁‍🗨" : "🚫"}</span>
+              <span className="watch-immersive__action-label">
+                {currentStatus === "published" ? "非表示" : "公開"}
+              </span>
+            </button>
+          )}
           {canDelete && (
             <button
               className="watch-immersive__action-btn watch-immersive__action-btn--danger"
@@ -155,15 +200,14 @@ export default function WatchPage() {
                   {posting ? "送信中..." : "コメントを送信"}
                 </button>
               </div>
-              {commentsLoading ? (
-                <div style={{ padding: 24, textAlign: "center", color: "var(--text-secondary)" }}>読み込み中...</div>
-              ) : comments.length === 0 ? (
-                <div style={{ padding: 24, textAlign: "center", color: "var(--text-secondary)" }}>
-                  まだコメントはありません
-                </div>
-              ) : (
-                comments.map((c) => <CommentItem key={c.id} comment={c} />)
-              )}
+              <CommentList
+                comments={comments}
+                loading={commentsLoading}
+                canDeleteComment={(c) =>
+                  Boolean(user && (user.id === c.author.id || user.role === "teacher"))
+                }
+                onDeleteComment={(commentId) => void deleteComment(commentId)}
+              />
             </div>
           </div>
         </div>

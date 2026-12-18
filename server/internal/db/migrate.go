@@ -40,7 +40,7 @@ func ApplyMigrations(ctx context.Context, pool *pgxpool.Pool, dir string) error 
 			continue
 		}
 		name := e.Name()
-		if strings.HasSuffix(strings.ToLower(name), ".sql") {
+		if strings.HasSuffix(strings.ToLower(name), ".up.sql") {
 			files = append(files, name)
 		}
 	}

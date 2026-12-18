@@ -42,7 +42,7 @@ func handleCommentsListForVideo(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "comments.list", err)
 		return
 	}
 
@@ -96,7 +96,7 @@ func handleCommentsCreateForVideo(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "comments.create", err)
 		return
 	}
 
@@ -124,7 +124,7 @@ func handleCommentsDelete(c *gin.Context, deps api.Deps) {
 			handlerutil.Error(c, http.StatusNotFound, apperror.NotFound, "対象が見つかりません", nil)
 			return
 		}
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "comments.delete", err)
 		return
 	}
 
@@ -148,7 +148,7 @@ func handleLikesGet(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "likes.get", err)
 		return
 	}
 
@@ -172,7 +172,7 @@ func handleLikesPut(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "likes.put", err)
 		return
 	}
 
@@ -190,15 +190,15 @@ func handleLikesDelete(c *gin.Context, deps api.Deps) {
 	uid, _ := middleware.UserID(c)
 	role, _ := middleware.UserRole(c)
 
-	_, err = deps.Likes.Delete(c.Request.Context(), id, uid, role)
+	count, err := deps.Likes.Delete(c.Request.Context(), id, uid, role)
 	if errors.Is(err, service.ErrNotFound) {
 		handlerutil.Error(c, http.StatusNotFound, apperror.NotFound, "対象が見つかりません", nil)
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "likes.delete", err)
 		return
 	}
 
-	c.Status(http.StatusNoContent)
+	handlerutil.Data(c, http.StatusOK, gin.H{"liked": false, "like_count": count})
 }

@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 // New builds the Gin engine: global middleware, /health, /ready, and API versions under /api.
 func New(cfg config.Config, deps api.Deps) *gin.Engine {
 	r := gin.New()
+	_ = r.SetTrustedProxies(nil)
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestID())
@@ -44,13 +46,15 @@ func New(cfg config.Config, deps api.Deps) *gin.Engine {
 		dbStatus := "ok"
 		if err := deps.Pool.Ping(ctx); err != nil {
 			dbStatus = "error"
-			details = append(details, apperror.FieldDetail{Field: "database", Message: err.Error()})
+			slog.Error("readiness check database failed", "error", err)
+			details = append(details, apperror.FieldDetail{Field: "database", Message: "unavailable"})
 		}
 
 		stStatus := "ok"
 		if err := deps.Store.PrepareWritableDir(ctx); err != nil {
 			stStatus = "error"
-			details = append(details, apperror.FieldDetail{Field: "storage", Message: err.Error()})
+			slog.Error("readiness check storage failed", "error", err)
+			details = append(details, apperror.FieldDetail{Field: "storage", Message: "unavailable"})
 		}
 
 		if dbStatus != "ok" || stStatus != "ok" {

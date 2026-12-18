@@ -42,7 +42,7 @@ func handleTeacherUsersList(c *gin.Context, deps api.Deps) {
 
 	items, total, err := deps.Users.ListUsers(c.Request.Context(), rolePtr, activePtr, qPtr, page, perPage)
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "teacher.users.list", err)
 		return
 	}
 
@@ -93,7 +93,7 @@ func handleTeacherUsersCreate(c *gin.Context, deps api.Deps) {
 		return
 	}
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "teacher.users.create", err)
 		return
 	}
 	handlerutil.Data(c, http.StatusCreated, u)
@@ -116,7 +116,7 @@ func handleTeacherUsersDelete(c *gin.Context, deps api.Deps) {
 			handlerutil.Error(c, http.StatusNotFound, apperror.NotFound, "対象が見つかりません", nil)
 			return
 		}
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, "teacher.users.delete", err)
 		return
 	}
 	c.Status(http.StatusNoContent)

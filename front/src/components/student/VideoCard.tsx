@@ -60,6 +60,7 @@ export default function VideoCard({
       <div className="video-card__thumbnail">
         <VideoPreview
           videoId={video.id}
+          thumbnailUrl={video.thumbnail_url}
           onDurationLoaded={(seconds) =>
             setDetectedDuration((prev) => prev ?? seconds)
           }
@@ -111,4 +112,5 @@ export default function VideoCard({
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export { formatDuration, formatViewCount, formatTimeAgo };

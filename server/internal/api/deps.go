@@ -19,7 +19,8 @@ type Deps struct {
 	Comments *service.CommentService
 	Likes    *service.LikeService
 
-	LoginRL   *ratelimit.WindowLimiter
-	UploadRL  *ratelimit.WindowLimiter
-	CommentRL *ratelimit.WindowLimiter
+	LoginRL        *ratelimit.WindowLimiter
+	AccountLoginRL *ratelimit.WindowLimiter
+	UploadRL       *ratelimit.WindowLimiter
+	CommentRL      *ratelimit.WindowLimiter
 }

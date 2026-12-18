@@ -34,6 +34,22 @@ services:
       db:
         condition: service_healthy
 
+  front:
+    build:
+      context: ./front
+      dockerfile: Dockerfile.dev
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_REMOTE_BACKEND: "true"
+      VITE_REMOTE_BACKEND_URL: "http://api:8080"
+      VITE_DEV_POLLING: "true"
+    volumes:
+      - ./front:/app
+      - /app/node_modules
+    depends_on:
+      - api
+
 volumes:
   videoshare_pgdata:
   videoshare_uploads:

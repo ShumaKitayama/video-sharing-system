@@ -97,7 +97,9 @@ func (s *StreamService) ServeHTTP(ctx context.Context, publicID uuid.UUID, viewe
 		return ErrNotFound
 	}
 
-	s.maybeBumpView(info.ID, streamClientKey(viewerUserID, remoteIP))
+	if req.URL.Query().Get("preview") != "1" {
+		s.maybeBumpView(info.ID, streamClientKey(viewerUserID, remoteIP))
+	}
 
 	if err := streaming.ServeFile(w, req, s.store, info.StorageKey, info.UpdatedAt); err != nil {
 		if errors.Is(err, os.ErrNotExist) {

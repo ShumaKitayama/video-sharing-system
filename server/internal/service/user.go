@@ -87,6 +87,27 @@ func (s *UserService) ListUsers(ctx context.Context, role *string, active *bool,
 	return out, total, nil
 }
 
+type PublicProfileDTO struct {
+	ID          uuid.UUID `json:"id"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+}
+
+func (s *UserService) GetPublicProfile(ctx context.Context, target uuid.UUID) (PublicProfileDTO, error) {
+	u, err := s.repo.FindByPublicID(ctx, target)
+	if err != nil {
+		return PublicProfileDTO{}, err
+	}
+	if u == nil || !u.IsActive {
+		return PublicProfileDTO{}, ErrNotFound
+	}
+	return PublicProfileDTO{
+		ID:          u.PublicID,
+		DisplayName: u.DisplayName,
+		Role:        u.Role,
+	}, nil
+}
+
 func (s *UserService) GetUser(ctx context.Context, target uuid.UUID, actorRole string, actorPublic uuid.UUID) (UserDTO, error) {
 	if actorRole != "teacher" && target != actorPublic {
 		return UserDTO{}, ErrForbidden

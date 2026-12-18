@@ -1,10 +1,13 @@
 /* ===================================================
  * lab/components/FreePanel.tsx
  * [保護] 自由改造の画面（ファイルのタブ + エディタ）
+ * CodeEditor（CodeMirror 6）は自由改造を開いたときだけ遅延読み込みする。
  * =================================================== */
 
-import CodeEditor from "./CodeEditor";
+import { lazy, Suspense } from "react";
 import { STUDENT_FILE_NAMES, type StudentFileName } from "../runtime/studentFiles";
+
+const CodeEditor = lazy(() => import("./CodeEditor"));
 
 interface FreePanelProps {
   file: StudentFileName;
@@ -41,12 +44,20 @@ export default function FreePanel({
       </div>
 
       <div className="lab-free__editor">
-        <CodeEditor
-          key={file}
-          value={source}
-          language={file.endsWith(".css") ? "css" : "tsx"}
-          onChange={onChangeSource}
-        />
+        <Suspense
+          fallback={
+            <div style={{ padding: 24, color: "var(--text-secondary)", fontSize: 13 }}>
+              エディタを読み込み中...
+            </div>
+          }
+        >
+          <CodeEditor
+            key={file}
+            value={source}
+            language={file.endsWith(".css") ? "css" : "tsx"}
+            onChange={onChangeSource}
+          />
+        </Suspense>
       </div>
 
       <div className="lab-free__actions">

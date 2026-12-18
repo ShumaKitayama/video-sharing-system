@@ -2,14 +2,11 @@
  * hooks/useVideoUpload.ts
  * [保護] 動画アップロードを抽象化するカスタムフック
  *
- * 本番(Vercel) / Docker からリモート API に接続時:
- *   Vercel の関数/コンテナには「リクエストボディ約4.5MB」の上限があり、
- *   動画本体を API へ POST すると 413 で弾かれる。そのため
- *   ブラウザから Vercel Blob へ「直接」アップロードし、
- *   完了後に小さな JSON だけを API に送って DB 登録する。
- *
- * ローカル開発（ローカルの Go API に接続時）:
- *   Blob を使わず、従来どおり multipart で API に直接送る。
+ * 1. /api/v1/uploads/token で短命アップロードトークンを取得
+ * 2. /api/v1/uploads/presign でアップロード先プロバイダを確認
+ *    - r2   : Cloudflare R2 署名付き PUT URL へ直接アップロード（動画＋軽量サムネイル）
+ *    - blob : @vercel/blob へ直接アップロード
+ *    - local: ローカル Go API へ multipart ストリーム送信
  * =================================================== */
 
 import { useState, useCallback } from "react";
@@ -17,45 +14,90 @@ import { upload } from "@vercel/blob/client";
 import {
   API_BASE_URL,
   API_DIRECT_BASE_URL,
-  USE_REMOTE_BACKEND,
   endpoints,
 } from "../api/endpoints";
-
-/**
- * Vercel Blob への直接アップロード方式を使うか。
- * 本番に加え、Docker からリモート API に繋いでいるときも有効にする
- * （リモート API はリクエストボディ約4.5MBの上限があるため）。
- */
-const USE_BLOB_UPLOAD = import.meta.env.PROD || USE_REMOTE_BACKEND;
+import { uploadService, videoService } from "../services/api";
+import { useAuth } from "./useAuth";
 
 /**
  * アップロードできる動画の最大サイズ（MB）。サーバー側 storage.MaxVideoBytes と同じ値にする。
- * Vercel Blob の無料枠（容量1GB・転送10GB/月）をクラス全員で分け合うため小さめにしている。
  */
 export const MAX_VIDEO_MB = 30;
 
-/** ローカルファイルから再生時間（秒）を読み取る */
-function readVideoDurationSeconds(file: File): Promise<number | null> {
+interface VideoMetadataResult {
+  durationSeconds: number | null;
+  thumbnailBlob: Blob | null;
+}
+
+/** ローカルファイルから再生時間（秒）と先頭フレームの軽量サムネイルを生成する */
+function extractVideoMetadata(file: File): Promise<VideoMetadataResult> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
-    video.preload = "metadata";
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
 
-    const cleanup = () => {
+    let settled = false;
+    const finish = (result: VideoMetadataResult) => {
+      if (settled) return;
+      settled = true;
       URL.revokeObjectURL(url);
       video.removeAttribute("src");
       video.load();
+      resolve(result);
     };
 
-    video.onloadedmetadata = () => {
+    const timer = window.setTimeout(
+      () => finish({ durationSeconds: null, thumbnailBlob: null }),
+      4000,
+    );
+
+    const captureThumbnail = (durationSeconds: number | null) => {
+      try {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        if (!vw || !vh) {
+          window.clearTimeout(timer);
+          finish({ durationSeconds, thumbnailBlob: null });
+          return;
+        }
+        const maxWidth = 480;
+        const scale = Math.min(1, maxWidth / vw);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(vw * scale));
+        canvas.height = Math.max(1, Math.round(vh * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          window.clearTimeout(timer);
+          finish({ durationSeconds, thumbnailBlob: null });
+          return;
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(
+          (blob) => {
+            window.clearTimeout(timer);
+            finish({ durationSeconds, thumbnailBlob: blob });
+          },
+          "image/jpeg",
+          0.75,
+        );
+      } catch {
+        window.clearTimeout(timer);
+        finish({ durationSeconds, thumbnailBlob: null });
+      }
+    };
+
+    video.onloadeddata = () => {
       const seconds = Math.floor(video.duration);
-      cleanup();
-      resolve(Number.isFinite(seconds) && seconds >= 0 ? seconds : null);
+      const durationSeconds =
+        Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+      captureThumbnail(durationSeconds);
     };
 
     video.onerror = () => {
-      cleanup();
-      resolve(null);
+      window.clearTimeout(timer);
+      finish({ durationSeconds: null, thumbnailBlob: null });
     };
 
     video.src = url;
@@ -80,60 +122,39 @@ interface UseVideoUploadResult {
   reset: () => void;
 }
 
-/** 短命アップロードトークンを取得する（Cookie 認証・同一オリジン） */
-async function fetchUploadToken(): Promise<string> {
-  const res = await fetch(`${API_BASE_URL}${endpoints.uploads.token}`, {
-    method: "POST",
-    credentials: "include",
+function putFileWithProgress(
+  uploadUrl: string,
+  body: Blob,
+  contentType: string,
+  onProgress?: (percent: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    if (onProgress) {
+      xhr.upload.addEventListener("progress", (e) => {
+        if (e.lengthComputable) {
+          onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+        }
+      });
+    }
+    xhr.addEventListener("load", () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(`アップロードに失敗しました (${xhr.status})`));
+      }
+    });
+    xhr.addEventListener("error", () => {
+      reject(new Error("ネットワークエラーが発生しました"));
+    });
+    xhr.open("PUT", uploadUrl);
+    xhr.setRequestHeader("Content-Type", contentType);
+    xhr.send(body);
   });
-  if (!res.ok) {
-    throw new Error("AUTH");
-  }
-  const body = await res.json();
-  const token = body?.data?.token;
-  if (!token) {
-    throw new Error("TOKEN");
-  }
-  return token as string;
-}
-
-/** DB に動画レコードを登録する（ファイル本体は送らない小さな JSON） */
-async function registerVideo(
-  uploadToken: string,
-  params: {
-    blobUrl: string;
-    title: string;
-    description: string;
-    contentType: string;
-    durationSeconds: number | null;
-  },
-): Promise<UploadedVideo> {
-  const res = await fetch(`${API_BASE_URL}${endpoints.videos.create}`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Upload-Token": uploadToken,
-    },
-    body: JSON.stringify({
-      blob_url: params.blobUrl,
-      title: params.title,
-      description: params.description,
-      content_type: params.contentType,
-      duration_seconds:
-        params.durationSeconds != null ? params.durationSeconds : undefined,
-    }),
-  });
-
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    const msg = body?.error?.message ?? "アップロードに失敗しました";
-    throw new Error(msg);
-  }
-  return body.data as UploadedVideo;
 }
 
 export function useVideoUpload(): UseVideoUploadResult {
+  const { notifyVideosChanged } = useAuth();
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -144,14 +165,15 @@ export function useVideoUpload(): UseVideoUploadResult {
       title: string,
       description: string,
     ): Promise<UploadedVideo | null> => {
-      // クライアント側バリデーション
       const allowedTypes = ["video/mp4", "video/webm"];
       if (!allowedTypes.includes(file.type)) {
         setError("MP4またはWebM形式の動画ファイルを選択してください");
         return null;
       }
       if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-        setError(`ファイルサイズは${MAX_VIDEO_MB}MB以下にしてください（10〜15秒くらいの動画がおすすめ）`);
+        setError(
+          `ファイルサイズは${MAX_VIDEO_MB}MB以下にしてください（10〜15秒くらいの動画がおすすめ）`,
+        );
         return null;
       }
       if (!title.trim() || title.length > 80) {
@@ -167,14 +189,54 @@ export function useVideoUpload(): UseVideoUploadResult {
       setError(null);
       setProgress(0);
 
-      const durationSeconds = await readVideoDurationSeconds(file);
+      const { durationSeconds, thumbnailBlob } =
+        await extractVideoMetadata(file);
       const ext = file.type === "video/webm" ? "webm" : "mp4";
 
       try {
-        const uploadToken = await fetchUploadToken();
+        const uploadToken = await uploadService.issueToken();
+        const presign = await uploadService.presign(
+          uploadToken,
+          "video",
+          file.type,
+        );
 
-        if (USE_BLOB_UPLOAD) {
-          // ブラウザ → Vercel Blob へ直接アップロード（大容量OK）
+        let created: UploadedVideo;
+
+        if (presign.provider === "r2" && presign.upload_url && presign.public_url) {
+          await putFileWithProgress(
+            presign.upload_url,
+            file,
+            file.type,
+            (p) => setProgress(p),
+          );
+
+          let thumbnailUrl: string | undefined;
+          if (thumbnailBlob) {
+            const thumbPresign = await uploadService.presign(
+              uploadToken,
+              "thumbnail",
+              thumbnailBlob.type || "image/jpeg",
+            );
+            if (thumbPresign.upload_url && thumbPresign.public_url) {
+              await putFileWithProgress(
+                thumbPresign.upload_url,
+                thumbnailBlob,
+                thumbnailBlob.type || "image/jpeg",
+              );
+              thumbnailUrl = thumbPresign.public_url;
+            }
+          }
+
+          created = await videoService.registerRemoteVideo(uploadToken, {
+            blobUrl: presign.public_url,
+            thumbnailUrl,
+            title: title.trim(),
+            description,
+            contentType: file.type,
+            durationSeconds,
+          });
+        } else if (presign.provider === "blob") {
           const pathname = `${crypto.randomUUID()}.${ext}`;
           const blob = await upload(pathname, file, {
             access: "public",
@@ -187,27 +249,25 @@ export function useVideoUpload(): UseVideoUploadResult {
             },
           });
 
-          const created = await registerVideo(uploadToken, {
+          created = await videoService.registerRemoteVideo(uploadToken, {
             blobUrl: blob.url,
             title: title.trim(),
             description,
             contentType: file.type,
             durationSeconds,
           });
-          setProgress(100);
-          setUploading(false);
-          return created;
+        } else {
+          created = await uploadMultipart(uploadToken, file, {
+            title: title.trim(),
+            description,
+            durationSeconds,
+            onProgress: (p) => setProgress(p),
+          });
         }
 
-        // ローカル開発: 従来どおり multipart で API に直接送る
-        const created = await uploadMultipart(uploadToken, file, {
-          title: title.trim(),
-          description,
-          durationSeconds,
-          onProgress: (p) => setProgress(p),
-        });
         setProgress(100);
         setUploading(false);
+        notifyVideosChanged();
         return created;
       } catch (err) {
         setUploading(false);
@@ -224,7 +284,7 @@ export function useVideoUpload(): UseVideoUploadResult {
         return null;
       }
     },
-    [],
+    [notifyVideosChanged],
   );
 
   const reset = useCallback(() => {
@@ -249,12 +309,13 @@ function uploadMultipart(
 ): Promise<UploadedVideo> {
   return new Promise<UploadedVideo>((resolve, reject) => {
     const form = new FormData();
-    form.append("file", file);
+    // テキスト項目を先に送り、サーバー側で MultipartReader がストリーム読み取りしやすくする
     form.append("title", opts.title);
     form.append("description", opts.description);
     if (opts.durationSeconds != null) {
       form.append("duration_seconds", String(opts.durationSeconds));
     }
+    form.append("file", file);
 
     const xhr = new XMLHttpRequest();
 

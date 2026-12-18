@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -10,6 +11,7 @@ import (
 	"video-sharing-system/server/internal/config"
 	"video-sharing-system/server/internal/handlerutil"
 	"video-sharing-system/server/internal/middleware"
+	"video-sharing-system/server/internal/service"
 )
 
 // handleUploadTokenIssue returns a short-lived token used to authorize the
@@ -28,12 +30,56 @@ func handleUploadTokenIssue(c *gin.Context, cfg config.Config, deps api.Deps) {
 
 	token, err := deps.Auth.IssueUploadToken(uid, role, cfg.UploadTokenSecret)
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
 	handlerutil.Data(c, http.StatusOK, gin.H{
 		"token": token,
+	})
+}
+
+func handlePresignUpload(c *gin.Context, deps api.Deps) {
+	var req struct {
+		Kind        string `json:"kind"`
+		ContentType string `json:"content_type"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		handlerutil.Error(c, http.StatusBadRequest, apperror.ValidationError, "入力内容を確認してください", nil)
+		return
+	}
+
+	if deps.Videos.R2Enabled() {
+		kind := req.Kind
+		if kind == "" {
+			kind = "video"
+		}
+		uploadURL, publicURL, err := deps.Videos.PresignR2Upload(kind, req.ContentType)
+		if errors.Is(err, service.ErrUnsupportedMedia) {
+			handlerutil.Error(c, http.StatusUnsupportedMediaType, apperror.UnsupportedMediaType, "このファイル形式には対応していません", nil)
+			return
+		}
+		if err != nil {
+			logInternalError(c, c.FullPath(), err)
+			return
+		}
+		handlerutil.Data(c, http.StatusOK, gin.H{
+			"provider":   "r2",
+			"upload_url": uploadURL,
+			"public_url": publicURL,
+		})
+		return
+	}
+
+	if deps.Videos.BlobEnabled() {
+		handlerutil.Data(c, http.StatusOK, gin.H{
+			"provider": "blob",
+		})
+		return
+	}
+
+	handlerutil.Data(c, http.StatusOK, gin.H{
+		"provider": "local",
 	})
 }
 
@@ -72,7 +118,7 @@ func handleBlobUpload(c *gin.Context, cfg config.Config, deps api.Deps) {
 
 		token, err := deps.Videos.IssueBlobUploadToken(body.Payload.Pathname)
 		if err != nil {
-			handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+			logInternalError(c, c.FullPath(), err)
 			return
 		}
 		// The Blob client expects this exact (unwrapped) shape.

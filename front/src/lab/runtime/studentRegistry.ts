@@ -13,7 +13,7 @@ import * as VideoGridModule from "../../components/student/VideoGrid";
 import * as CommentItemModule from "../../components/student/CommentItem";
 import * as CommentListModule from "../../components/student/CommentList";
 import * as ChannelAvatarModule from "../../components/student/ChannelAvatar";
-import type { StudentModuleName } from "./studentFiles";
+import { STUDENT_MODULE_NAMES, type StudentModuleName } from "./studentFiles";
 
 /** 1ファイル分の export（default や formatViewCount など） */
 export type ModuleExports = Record<string, unknown>;
@@ -29,9 +29,15 @@ export const builtinModules: StudentModules = {
   ChannelAvatar: ChannelAvatarModule,
 };
 
-// いま使われている部品と、入れ替えた回数（画面の再描画に使う）
 let currentModules: StudentModules = builtinModules;
-let version = 0;
+let globalVersion = 0;
+const moduleVersions: Record<StudentModuleName, number> = {
+  VideoCard: 0,
+  VideoGrid: 0,
+  CommentItem: 0,
+  CommentList: 0,
+  ChannelAvatar: 0,
+};
 const listeners = new Set<() => void>();
 
 export function getStudentModule(name: StudentModuleName): ModuleExports {
@@ -42,11 +48,21 @@ export function getBuiltinModule(name: StudentModuleName): ModuleExports {
   return builtinModules[name];
 }
 
-/** 部品をまとめて入れ替える。null を渡すと本物に戻る */
+/** 部品を入れ替える。実際に参照が変わったモジュールだけバージョンを上げる */
 export function setStudentModules(modules: StudentModules | null): void {
-  currentModules = modules ?? builtinModules;
-  version += 1;
-  listeners.forEach((listener) => listener());
+  const next = modules ?? builtinModules;
+  let changed = false;
+  for (const name of STUDENT_MODULE_NAMES) {
+    if (next[name] !== currentModules[name]) {
+      moduleVersions[name] += 1;
+      changed = true;
+    }
+  }
+  currentModules = next;
+  if (changed) {
+    globalVersion += 1;
+    listeners.forEach((listener) => listener());
+  }
 }
 
 function subscribe(listener: () => void): () => void {
@@ -54,11 +70,20 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-function getVersion(): number {
-  return version;
+/** 部品のいずれかが入れ替わるたびに数字が増える */
+export function useStudentRegistryVersion(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => globalVersion,
+    () => globalVersion,
+  );
 }
 
-/** 部品が入れ替わるたびに数字が増える。コンポーネントの再描画に使う */
-export function useStudentRegistryVersion(): number {
-  return useSyncExternalStore(subscribe, getVersion, getVersion);
+/** 指定したモジュールが入れ替わるたびに数字が増える */
+export function useStudentModuleVersion(name: StudentModuleName): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => moduleVersions[name],
+    () => moduleVersions[name],
+  );
 }

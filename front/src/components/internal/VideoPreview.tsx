@@ -1,26 +1,29 @@
 /* ===================================================
  * components/internal/VideoPreview.tsx
  * [保護] サムネイル用プレビュー
- * 動画ストリームの冒頭3秒をループ再生する（ミュート）。
- * 画面内に入ったときだけ再生し、LAN負荷を抑える。
+ * - thumbnailUrl がある場合は軽量な静止画像を表示する
+ * - /lab プレビュー内では動画リクエストを発生させない
+ * - それ以外はメタデータのみ読み込み、ホバー時のみ冒頭3秒を再生する
  * =================================================== */
 
 import { useEffect, useRef } from "react";
 import { API_BASE_URL, endpoints } from "../../api/endpoints";
+import { isLabPreview } from "../../lab/runtime/labMessages";
 
 const PREVIEW_LOOP_SECONDS = 3;
 
 interface VideoPreviewProps {
   videoId: string;
+  thumbnailUrl?: string;
   /** メタデータ読み込み後に再生時間（秒）を親へ通知する */
   onDurationLoaded?: (seconds: number) => void;
 }
 
 export default function VideoPreview({
   videoId,
+  thumbnailUrl,
   onDurationLoaded,
 }: VideoPreviewProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const durationReportedRef = useRef(false);
 
@@ -28,26 +31,26 @@ export default function VideoPreview({
     durationReportedRef.current = false;
   }, [videoId]);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    const video = videoRef.current;
-    if (!container || !video) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          video.play().catch(() => {});
-        } else {
-          video.pause();
-          video.currentTime = 0;
-        }
-      },
-      { threshold: 0.2 },
+  if (thumbnailUrl) {
+    return (
+      <div className="video-preview">
+        <img
+          className="video-preview__video"
+          src={thumbnailUrl}
+          alt=""
+          loading="lazy"
+        />
+      </div>
     );
+  }
 
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [videoId]);
+  if (isLabPreview()) {
+    return (
+      <div className="video-preview video-preview--placeholder" aria-hidden>
+        <span className="video-preview__play-icon">▶</span>
+      </div>
+    );
+  }
 
   const reportDuration = () => {
     if (durationReportedRef.current || !onDurationLoaded) return;
@@ -64,10 +67,25 @@ export default function VideoPreview({
     }
   };
 
-  const src = `${API_BASE_URL}${endpoints.videos.stream(videoId)}`;
+  const handleMouseEnter = () => {
+    videoRef.current?.play().catch(() => {});
+  };
+
+  const handleMouseLeave = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.pause();
+    video.currentTime = 0;
+  };
+
+  const src = `${API_BASE_URL}${endpoints.videos.stream(videoId)}?preview=1`;
 
   return (
-    <div className="video-preview" ref={containerRef}>
+    <div
+      className="video-preview"
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+    >
       <video
         ref={videoRef}
         className="video-preview__video"

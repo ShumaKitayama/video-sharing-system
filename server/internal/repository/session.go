@@ -90,7 +90,8 @@ func (r *SessionRepository) Touch(ctx context.Context, sessionID int64) error {
 	const q = `
 UPDATE sessions
 SET last_seen_at = NOW()
-WHERE id = $1;
+WHERE id = $1
+  AND last_seen_at < NOW() - INTERVAL '15 minutes';
 `
 	_, err := r.pool.Exec(ctx, q, sessionID)
 	return err

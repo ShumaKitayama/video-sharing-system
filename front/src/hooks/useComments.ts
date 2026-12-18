@@ -16,30 +16,33 @@ interface UseCommentsResult {
 }
 
 export function useComments(videoId: string | undefined): UseCommentsResult {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<{
+    videoId: string | undefined;
+    comments: Comment[];
+    done: boolean;
+  }>({ videoId: undefined, comments: [], done: false });
   const [posting, setPosting] = useState(false);
 
-  // コメント一覧を取得する
   useEffect(() => {
     if (!videoId) return;
 
     let cancelled = false;
-    setLoading(true);
-
     commentService
       .getComments(videoId)
       .then((data) => {
-        if (!cancelled) setComments(data);
+        if (!cancelled) setState({ videoId, comments: data, done: true });
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+      .catch(() => {
+        if (!cancelled) setState({ videoId, comments: [], done: true });
       });
 
     return () => {
       cancelled = true;
     };
   }, [videoId]);
+
+  const comments = state.videoId === videoId ? state.comments : [];
+  const loading = Boolean(videoId) && (state.videoId !== videoId || !state.done);
 
   /** コメントを投稿する。成功したらリストの先頭に追加する */
   const postComment = useCallback(
@@ -48,7 +51,11 @@ export function useComments(videoId: string | undefined): UseCommentsResult {
       setPosting(true);
       try {
         const newComment = await commentService.postComment(videoId, body.trim());
-        setComments((prev) => [newComment, ...prev]);
+        setState((prev) => ({
+          videoId,
+          comments: [newComment, ...(prev.videoId === videoId ? prev.comments : [])],
+          done: true,
+        }));
         return true;
       } catch {
         return false;
@@ -63,7 +70,10 @@ export function useComments(videoId: string | undefined): UseCommentsResult {
   const deleteComment = useCallback(
     async (commentId: string): Promise<void> => {
       await commentService.deleteComment(commentId);
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      setState((prev) => ({
+        ...prev,
+        comments: prev.comments.filter((c) => c.id !== commentId),
+      }));
     },
     [],
   );

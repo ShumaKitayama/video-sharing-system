@@ -72,4 +72,12 @@ export interface VideoQueryParams {
   q?: string;
   sort?: "latest" | "oldest" | "most_viewed" | "most_liked";
   uploader_id?: string;
+  status?: "published" | "hidden" | "all";
+}
+
+/** 公開チャンネルプロフィール */
+export interface PublicUserProfile {
+  id: string;
+  display_name: string;
+  role: "student" | "teacher";
 }

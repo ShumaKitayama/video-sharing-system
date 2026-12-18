@@ -17,9 +17,15 @@ type Config struct {
 	CORSOrigins    []string
 	CookieSecure       bool
 	CookieSameSite     string // lax / strict / none
-	BlobReadWriteToken string
-	BlobCacheProxyURL  string
-	UploadTokenSecret  string
+	BlobReadWriteToken     string
+	BlobCacheProxyURL      string
+	R2AccountID            string
+	R2AccessKeyID          string
+	R2SecretAccessKey      string
+	R2Bucket               string
+	R2PublicURL            string
+	UploadTokenSecret      string
+	InitialTeacherPassword string
 }
 
 // Load reads configuration from the environment with LAN-friendly defaults.
@@ -48,9 +54,15 @@ func Load() Config {
 		CORSOrigins:    origins,
 		CookieSecure:       secure,
 		CookieSameSite:     strings.ToLower(getenv("COOKIE_SAMESITE", "lax")),
-		BlobReadWriteToken: os.Getenv("BLOB_READ_WRITE_TOKEN"),
-		BlobCacheProxyURL:  strings.TrimSpace(os.Getenv("BLOB_CACHE_PROXY_URL")),
-		UploadTokenSecret:  uploadTokenSecret(dbURL),
+		BlobReadWriteToken:     os.Getenv("BLOB_READ_WRITE_TOKEN"),
+		BlobCacheProxyURL:      strings.TrimSpace(os.Getenv("BLOB_CACHE_PROXY_URL")),
+		R2AccountID:            strings.TrimSpace(os.Getenv("R2_ACCOUNT_ID")),
+		R2AccessKeyID:          strings.TrimSpace(os.Getenv("R2_ACCESS_KEY_ID")),
+		R2SecretAccessKey:      strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
+		R2Bucket:               strings.TrimSpace(os.Getenv("R2_BUCKET")),
+		R2PublicURL:            strings.TrimSpace(os.Getenv("R2_PUBLIC_URL")),
+		UploadTokenSecret:      uploadTokenSecret(dbURL),
+		InitialTeacherPassword: os.Getenv("INITIAL_TEACHER_PASSWORD"),
 	}
 }
 

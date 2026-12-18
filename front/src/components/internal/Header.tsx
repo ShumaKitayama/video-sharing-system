@@ -82,6 +82,11 @@ export default function Header({ onOpenUpload, onOpenLogin, user, onLogout }: He
                 <button className="header__user-menu-item" onClick={() => { navigate(`/channel/${user.id}`); setShowMenu(false); }}>
                   👤 マイチャンネル
                 </button>
+                {user.role === "teacher" && (
+                  <button className="header__user-menu-item" onClick={() => { navigate("/teacher"); setShowMenu(false); }}>
+                    🛠 管理メニュー
+                  </button>
+                )}
                 <button className="header__user-menu-item" onClick={() => { onLogout(); setShowMenu(false); }}>
                   🚪 ログアウト
                 </button>

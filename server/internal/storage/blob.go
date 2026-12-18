@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -97,6 +98,96 @@ func statBlob(ctx context.Context, blobURL string) (size int64, contentType stri
 		return 0, "", fmt.Errorf("blob head failed: status %d", res.StatusCode)
 	}
 	return res.ContentLength, strings.TrimSpace(res.Header.Get("Content-Type")), nil
+}
+
+// statRemoteVideo fetches up to the first 512 bytes using a Range request so both
+// total object size and video magic bytes (MP4/WebM) can be verified without
+// downloading the entire file.
+func statRemoteVideo(ctx context.Context, rawURL string) (size int64, sniffedMIME, headerContentType string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return 0, "", "", err
+	}
+	req.Header.Set("Range", "bytes=0-511")
+	client := &http.Client{Timeout: 10 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, "", "", err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusPartialContent && res.StatusCode != http.StatusOK {
+		return 0, "", "", fmt.Errorf("remote stat failed: status %d", res.StatusCode)
+	}
+
+	header, err := io.ReadAll(io.LimitReader(res.Body, 512))
+	if err != nil {
+		return 0, "", "", err
+	}
+	sniffedMIME = sniffVideoMIME(header)
+	headerContentType = strings.TrimSpace(res.Header.Get("Content-Type"))
+
+	if res.StatusCode == http.StatusPartialContent {
+		total, ok := parseTotalSizeFromContentRange(res.Header.Get("Content-Range"))
+		if !ok {
+			return 0, "", "", fmt.Errorf("missing total size in Content-Range")
+		}
+		return total, sniffedMIME, headerContentType, nil
+	}
+	if res.ContentLength > 0 {
+		return res.ContentLength, sniffedMIME, headerContentType, nil
+	}
+	return int64(len(header)), sniffedMIME, headerContentType, nil
+}
+
+// statRemoteImage reads up to 512 bytes of a remote image via Range/HEAD to check size and magic bytes.
+func statRemoteImage(ctx context.Context, rawURL string) (size int64, sniffedMIME string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Range", "bytes=0-511")
+	client := &http.Client{Timeout: 10 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusPartialContent && res.StatusCode != http.StatusOK {
+		return 0, "", fmt.Errorf("remote image stat failed: status %d", res.StatusCode)
+	}
+	header, err := io.ReadAll(io.LimitReader(res.Body, 512))
+	if err != nil {
+		return 0, "", err
+	}
+	sniffedMIME = sniffImageMIME(header)
+	if res.StatusCode == http.StatusPartialContent {
+		total, ok := parseTotalSizeFromContentRange(res.Header.Get("Content-Range"))
+		if !ok {
+			return 0, "", fmt.Errorf("missing total size in Content-Range")
+		}
+		return total, sniffedMIME, nil
+	}
+	if res.ContentLength > 0 {
+		return res.ContentLength, sniffedMIME, nil
+	}
+	return int64(len(header)), sniffedMIME, nil
+}
+
+func parseTotalSizeFromContentRange(cr string) (int64, bool) {
+	idx := strings.LastIndex(cr, "/")
+	if idx == -1 || idx+1 >= len(cr) {
+		return 0, false
+	}
+	totalStr := strings.TrimSpace(cr[idx+1:])
+	if totalStr == "*" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(totalStr, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 type blobPutResponse struct {

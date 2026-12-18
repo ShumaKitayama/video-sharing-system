@@ -29,25 +29,67 @@ func (s *VideoService) IssueBlobUploadToken(pathname string) (string, error) {
 	return s.store.IssueBlobClientToken(pathname, blobAllowedContentTypes, blobUploadMaxBytes, blobClientTokenExpiry)
 }
 
-// BlobEnabled reports whether direct Blob uploads are available.
+// BlobEnabled reports whether direct Vercel Blob uploads are available.
 func (s *VideoService) BlobEnabled() bool {
 	return s.store.BlobEnabled()
 }
 
-// RegisterBlobVideo creates a video record for a file the browser already
-// uploaded directly to Vercel Blob. No file bytes flow through the API here.
-func (s *VideoService) RegisterBlobVideo(ctx context.Context, uploaderID int64, title, description, blobURL, declaredMIME string, duration *int32) (VideoDTO, error) {
-	parsed, err := url.Parse(strings.TrimSpace(blobURL))
-	if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".blob.vercel-storage.com") {
-		return VideoDTO{}, ErrInvalidBlobURL
-	}
+// R2Enabled reports whether direct Cloudflare R2 uploads are available.
+func (s *VideoService) R2Enabled() bool {
+	return s.store.R2Enabled()
+}
 
-	// HEAD the object to confirm it exists and to read authoritative metadata.
-	size, headContentType, err := s.store.StatBlob(ctx, blobURL)
-	if err != nil {
+// PresignR2Upload issues a short-lived R2 PUT URL for a video or thumbnail object.
+func (s *VideoService) PresignR2Upload(kind, contentType string) (uploadURL, publicURL string, err error) {
+	ct := strings.TrimSpace(strings.ToLower(contentType))
+	var key string
+	switch kind {
+	case "thumbnail":
+		var ext string
+		switch ct {
+		case "image/webp":
+			ext = ".webp"
+		case "image/jpeg":
+			ext = ".jpg"
+		case "image/png":
+			ext = ".png"
+		default:
+			return "", "", ErrUnsupportedMedia
+		}
+		key = "thumbnails/" + uuid.NewString() + ext
+	default:
+		ext := validation.ExtForMIME(ct)
+		if ext == "" {
+			return "", "", ErrUnsupportedMedia
+		}
+		key = "videos/" + uuid.NewString() + ext
+	}
+	return s.store.PresignR2Upload(key, ct, 15*time.Minute)
+}
+
+func (s *VideoService) isAllowedRemoteURL(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Scheme != "https" {
+		return false
+	}
+	if s.store.IsManagedR2URL(rawURL) {
+		return true
+	}
+	return strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".blob.vercel-storage.com")
+}
+
+// RegisterBlobVideo creates a video record for a file the browser already
+// uploaded directly to Cloudflare R2 or Vercel Blob. No file bytes flow through the API here.
+func (s *VideoService) RegisterBlobVideo(ctx context.Context, uploaderID int64, title, description, blobURL, thumbnailURL, declaredMIME string, duration *int32) (VideoDTO, error) {
+	blobURL = strings.TrimSpace(blobURL)
+	if !s.isAllowedRemoteURL(blobURL) {
 		return VideoDTO{}, ErrInvalidBlobURL
 	}
-	if size <= 0 {
+	parsed, _ := url.Parse(blobURL)
+
+	// Fetch first 512 bytes via Range to verify existence, total size, and magic bytes.
+	size, sniffedMIME, headContentType, err := s.store.StatRemoteVideo(ctx, blobURL)
+	if err != nil || size <= 0 {
 		return VideoDTO{}, ErrInvalidBlobURL
 	}
 	if size > blobUploadMaxBytes {
@@ -62,16 +104,31 @@ func (s *VideoService) RegisterBlobVideo(ctx context.Context, uploaderID int64, 
 		name = string([]rune(name)[:255])
 	}
 
-	// Prefer the blob's stored content type; fall back to the client hint.
-	mime := strings.TrimSpace(strings.ToLower(headContentType))
+	mime := sniffedMIME
+	if !validation.IsAllowedVideoMIME(mime) {
+		mime = strings.TrimSpace(strings.ToLower(headContentType))
+	}
 	if !validation.IsAllowedVideoMIME(mime) {
 		mime = strings.TrimSpace(strings.ToLower(declaredMIME))
 	}
-	if !validation.IsAllowedVideoMIME(mime) || !validation.FilenameMatchesMIME(name, mime) {
+	if sniffedMIME == "" || !validation.IsAllowedVideoMIME(mime) || !validation.FilenameMatchesMIME(name, mime) {
 		return VideoDTO{}, ErrUnsupportedMedia
 	}
 
-	row, err := s.repo.Create(ctx, uploaderID, strings.TrimSpace(title), description, blobURL, name, mime, size, duration)
+	var thumbKey *string
+	thumbnailURL = strings.TrimSpace(thumbnailURL)
+	if thumbnailURL != "" {
+		if !s.isAllowedRemoteURL(thumbnailURL) {
+			return VideoDTO{}, ErrInvalidBlobURL
+		}
+		tsize, tmime, err := s.store.StatRemoteImage(ctx, thumbnailURL)
+		if err != nil || tsize <= 0 || tsize > storage.MaxThumbnailBytes || tmime == "" {
+			return VideoDTO{}, ErrUnsupportedMedia
+		}
+		thumbKey = &thumbnailURL
+	}
+
+	row, err := s.repo.Create(ctx, uploaderID, strings.TrimSpace(title), description, blobURL, thumbKey, name, mime, size, duration)
 	if err != nil {
 		return VideoDTO{}, err
 	}
@@ -108,16 +165,16 @@ func (s *VideoService) UploadVideo(ctx context.Context, uploaderID int64, title,
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return VideoDTO{}, err
 		}
-		if strings.Contains(err.Error(), "payload too large") {
+		if errors.Is(err, storage.ErrPayloadTooLarge) {
 			return VideoDTO{}, ErrPayloadTooLarge
 		}
-		if strings.Contains(err.Error(), "unsupported media") {
+		if errors.Is(err, storage.ErrUnsupportedMedia) || errors.Is(err, storage.ErrEmptyFile) {
 			return VideoDTO{}, ErrUnsupportedMedia
 		}
 		return VideoDTO{}, err
 	}
 
-	row, err := s.repo.Create(ctx, uploaderID, strings.TrimSpace(title), description, key, name, mime, size, duration)
+	row, err := s.repo.Create(ctx, uploaderID, strings.TrimSpace(title), description, key, nil, name, mime, size, duration)
 	if err != nil {
 		_ = s.store.Delete(key)
 		return VideoDTO{}, err
@@ -199,7 +256,7 @@ func (s *VideoService) DeleteVideo(ctx context.Context, id uuid.UUID, actorUserI
 		return ErrForbidden
 	}
 
-	key, ok, err := s.repo.SoftDelete(ctx, id)
+	key, thumbKey, ok, err := s.repo.SoftDelete(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -207,6 +264,9 @@ func (s *VideoService) DeleteVideo(ctx context.Context, id uuid.UUID, actorUserI
 		return ErrNotFound
 	}
 
+	if thumbKey != nil && *thumbKey != "" {
+		_ = s.store.Delete(*thumbKey)
+	}
 	if err := s.store.Delete(key); err != nil {
 		// Best-effort cleanup per query-catalog 11.3 — already logically deleted.
 		return nil

@@ -14,28 +14,30 @@ interface UseVideoDetailResult {
 }
 
 export function useVideoDetail(id: string | undefined): UseVideoDetailResult {
-  const [video, setVideo] = useState<Video | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<{
+    id: string | undefined;
+    video: Video | null;
+    error: string | null;
+    done: boolean;
+  }>({ id: undefined, video: null, error: null, done: false });
 
   useEffect(() => {
     if (!id) return;
 
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-
     videoService
       .getVideoById(id)
       .then((data) => {
-        if (!cancelled) setVideo(data);
+        if (!cancelled) setState({ id, video: data, error: null, done: true });
       })
       .catch((e) => {
         if (!cancelled)
-          setError(e instanceof Error ? e.message : "動画の取得に失敗しました");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+          setState({
+            id,
+            video: null,
+            error: e instanceof Error ? e.message : "動画の取得に失敗しました",
+            done: true,
+          });
       });
 
     return () => {
@@ -43,5 +45,10 @@ export function useVideoDetail(id: string | undefined): UseVideoDetailResult {
     };
   }, [id]);
 
-  return { video, loading, error };
+  const isCurrent = state.id === id;
+  return {
+    video: isCurrent ? state.video : null,
+    loading: Boolean(id) && (!isCurrent || !state.done),
+    error: isCurrent ? state.error : null,
+  };
 }

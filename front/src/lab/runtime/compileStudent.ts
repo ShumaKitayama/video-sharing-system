@@ -36,6 +36,22 @@ const FORBIDDEN_PATTERNS: { pattern: RegExp; message: string }[] = [
   },
 ];
 
+/** コメントと文字列リテラルを空白に置換し、禁止パターン検査の誤検知を防ぐ */
+function stripCommentsAndStrings(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, " ");
+}
+
+/** ループ先頭に無限ループ防止ガードを差し込む */
+function injectLoopGuards(jsCode: string): string {
+  return jsCode.replace(
+    /\b(while|for)\s*\(([^)]*)\)\s*\{|\bdo\s*\{/g,
+    (match) => `${match} __labLoopGuard();`,
+  );
+}
+
 /** "Unexpected token (12:5)" のような文字列から行番号を取り出す */
 function findLineNumber(message: string): number | undefined {
   const match = message.match(/\((\d+):\d+\)/);
@@ -43,8 +59,9 @@ function findLineNumber(message: string): number | undefined {
 }
 
 export function compileStudentTsx(file: string, source: string): CompileResult {
+  const sanitized = stripCommentsAndStrings(source);
   for (const rule of FORBIDDEN_PATTERNS) {
-    if (rule.pattern.test(source)) {
+    if (rule.pattern.test(sanitized)) {
       return { ok: false, error: { file, message: rule.message } };
     }
   }
@@ -56,7 +73,7 @@ export function compileStudentTsx(file: string, source: string): CompileResult {
       production: true,
       filePath: file,
     });
-    return { ok: true, code: result.code };
+    return { ok: true, code: injectLoopGuards(result.code) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return {

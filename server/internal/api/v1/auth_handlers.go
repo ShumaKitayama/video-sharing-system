@@ -56,7 +56,7 @@ func handleAuthRegister(c *gin.Context, cfg config.Config, deps api.Deps) {
 			handlerutil.Error(c, http.StatusConflict, apperror.Conflict, "このユーザー名はすでに使われています", nil)
 			return
 		}
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 
@@ -88,7 +88,13 @@ func handleAuthLogin(c *gin.Context, cfg config.Config, deps api.Deps) {
 		return
 	}
 
-	token, user, err := deps.Auth.Login(c.Request.Context(), strings.TrimSpace(req.Username), req.Password)
+	normalizedUser := strings.TrimSpace(req.Username)
+	if deps.AccountLoginRL != nil && !deps.AccountLoginRL.Allow("login-acct:"+c.ClientIP()+":"+normalizedUser) {
+		handlerutil.Error(c, http.StatusTooManyRequests, apperror.RateLimited, "しばらく待ってから再度お試しください", nil)
+		return
+	}
+
+	token, user, err := deps.Auth.Login(c.Request.Context(), normalizedUser, req.Password)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidCredentials):
@@ -98,7 +104,7 @@ func handleAuthLogin(c *gin.Context, cfg config.Config, deps api.Deps) {
 			handlerutil.Error(c, http.StatusForbidden, apperror.Forbidden, "このアカウントは利用できません", nil)
 			return
 		default:
-			handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+			logInternalError(c, c.FullPath(), err)
 			return
 		}
 	}
@@ -130,7 +136,7 @@ func handleAuthMe(c *gin.Context, deps api.Deps) {
 	}
 	u, err := deps.Auth.GetAuthUser(c.Request.Context(), id)
 	if err != nil {
-		handlerutil.Error(c, http.StatusInternalServerError, apperror.InternalError, "サーバーで問題が発生しました", nil)
+		logInternalError(c, c.FullPath(), err)
 		return
 	}
 	if u == nil {

@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"video-sharing-system/server/internal/api"
 	"video-sharing-system/server/internal/config"
 	"video-sharing-system/server/internal/db"
@@ -35,8 +37,26 @@ func main() {
 
 	store := storage.NewVideoStorage(cfg.UploadDir, cfg.BlobReadWriteToken)
 	store.SetBlobCacheProxyURL(cfg.BlobCacheProxyURL)
+	if r2Client := storage.NewR2Client(storage.R2Config{
+		AccountID:       cfg.R2AccountID,
+		AccessKeyID:     cfg.R2AccessKeyID,
+		SecretAccessKey: cfg.R2SecretAccessKey,
+		Bucket:          cfg.R2Bucket,
+		PublicBaseURL:   cfg.R2PublicURL,
+	}); r2Client != nil {
+		store.SetR2Client(r2Client)
+	}
 
 	userRepo := repository.NewUserRepository(pool)
+	if cfg.InitialTeacherPassword != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(cfg.InitialTeacherPassword), 12)
+		if err != nil {
+			log.Fatalf("hash initial teacher password: %v", err)
+		}
+		if err := userRepo.EnsureTeacherPassword(ctx, string(hash)); err != nil {
+			log.Fatalf("ensure teacher password: %v", err)
+		}
+	}
 	sessRepo := repository.NewSessionRepository(pool)
 	videoRepo := repository.NewVideoRepository(pool)
 	commentRepo := repository.NewCommentRepository(pool)
@@ -58,27 +78,11 @@ func main() {
 		Stream:    streamSvc,
 		Comments:  commentSvc,
 		Likes:     likeSvc,
-		LoginRL:   ratelimit.New(time.Minute, 10),
-		UploadRL:  ratelimit.New(time.Minute, 5),
-		CommentRL: ratelimit.New(time.Minute, 30),
+		LoginRL:        ratelimit.New(time.Minute, 60),
+		AccountLoginRL: ratelimit.New(time.Minute, 10),
+		UploadRL:       ratelimit.New(time.Minute, 5),
+		CommentRL:      ratelimit.New(time.Minute, 30),
 	})
-
-	go func() {
-		ticker := time.NewTicker(10 * time.Minute)
-		defer ticker.Stop()
-		for range ticker.C {
-			cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			n, err := sessRepo.DeleteExpired(cctx)
-			cancel()
-			if err != nil {
-				log.Printf("session cleanup error: %v", err)
-				continue
-			}
-			if n > 0 {
-				log.Printf("session cleanup: removed %d expired sessions", n)
-			}
-		}
-	}()
 
 	// WriteTimeout caps hung slow clients; large enough for LAN classroom streaming (Range requests).
 	const streamWriteTimeout = 45 * time.Minute

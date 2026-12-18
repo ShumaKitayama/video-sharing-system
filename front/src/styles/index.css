@@ -329,3 +329,130 @@ ul, ol { list-style: none; }
   .watch-immersive__bottom { bottom: 68px; padding-right: 72px; }
   .watch-immersive__comments-panel { width: 100%; }
 }
+
+/* ===================================================
+ * 追加UIスタイル（プレースホルダー・ページネーション・管理画面）
+ * =================================================== */
+.video-preview--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #2d2640 0%, #1a1625 100%);
+}
+.video-preview__play-icon {
+  font-size: 28px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.comment__delete-btn {
+  margin-left: auto;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.6;
+  padding: 2px 6px;
+}
+.comment__delete-btn:hover {
+  opacity: 1;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 28px 0 8px;
+}
+.pagination__btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 14px;
+}
+.pagination__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pagination__info {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.teacher-page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+.teacher-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.teacher-page__title {
+  font-size: 20px;
+  font-weight: 700;
+}
+.teacher-page__tabs {
+  display: flex;
+  gap: 8px;
+}
+.teacher-page__tab {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 14px;
+}
+.teacher-page__tab--active {
+  background: var(--accent-purple);
+  color: #fff;
+  border-color: var(--accent-purple);
+}
+.teacher-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.teacher-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+}
+.teacher-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.teacher-row__title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.teacher-row__meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.teacher-row__btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 13px;
+  flex-shrink: 0;
+}
